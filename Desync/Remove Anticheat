@@ -1,0 +1,185 @@
+-- File: StarterPlayerScripts/DeleteForbiddenWithConfirm.client.lua
+-- Cleaner UI: Draggable main button, minimize tab, modern styled confirmation popup
+
+local forbidden = { "async", "sync", "syncing", "synchronized", "anticheat" }
+
+-- Build patterns
+local function buildPatterns()
+	local patterns = {}
+	for _, word in ipairs(forbidden) do
+		if word == "anticheat" then
+			table.insert(patterns, "anti[%s%-_]*cheat[%w%-_]*")
+		else
+			table.insert(patterns, word)
+		end
+	end
+	return patterns
+end
+
+local patterns = buildPatterns()
+
+local function containsForbidden(text: string): boolean
+	if type(text) ~= "string" then return false end
+	local lower = text:lower()
+	for _, pat in ipairs(patterns) do
+		if lower:find(pat) then
+			return true
+		end
+	end
+	return false
+end
+
+local function stripForbidden(text: string): string
+	if type(text) ~= "string" then return text end
+	local out = text
+	for _, pat in ipairs(patterns) do
+		out = out:gsub(pat, "")
+	end
+	return out
+end
+
+local function cleanInstance(inst: Instance): boolean
+	local okName, currentName = pcall(function() return inst.Name end)
+	if okName and containsForbidden(currentName) then
+		pcall(function() inst:Destroy() end)
+		return true
+	end
+	if inst:IsA("LuaSourceContainer") then
+		local okSrc, src = pcall(function() return inst.Source end)
+		if okSrc and type(src) == "string" then
+			local cleaned = stripForbidden(src)
+			if cleaned ~= src then
+				pcall(function() inst.Source = cleaned end)
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function cleanAll()
+	local count = 0
+	for _, inst in ipairs(game:GetDescendants()) do
+		local ok, did = pcall(cleanInstance, inst)
+		if ok and did then
+			count += 1
+		end
+	end
+	if count > 0 then
+		print(string.format("[Cleaner] cleaned %d objects this pass", count))
+	end
+end
+
+-- ===== UI =====
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "CleanerUI"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+-- Main Button
+local button = Instance.new("TextButton")
+button.Name = "RemoveAntiCheatButton"
+button.Size = UDim2.new(0, 320, 0, 80)
+button.Position = UDim2.new(0.5, -160, 0.85, 0)
+button.BackgroundColor3 = Color3.fromRGB(0, 170, 0)
+button.TextColor3 = Color3.new(1, 1, 1)
+button.Font = Enum.Font.GothamBold
+button.TextSize = 26
+button.Text = "🚨 Remove Anti-Cheat / Desync"
+button.Active = true
+button.Draggable = true
+button.Parent = gui
+local corner = Instance.new("UICorner", button)
+corner.CornerRadius = UDim.new(0, 12)
+
+-- Hover effect
+button.MouseEnter:Connect(function() button.BackgroundColor3 = Color3.fromRGB(200, 0, 0) end)
+button.MouseLeave:Connect(function() button.BackgroundColor3 = Color3.fromRGB(0, 170, 0) end)
+
+-- Confirmation popup
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 500, 0, 260)
+frame.Position = UDim2.new(0.5, -250, 0.5, -130)
+frame.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+frame.Visible = false
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 12)
+
+local label = Instance.new("TextLabel")
+label.Size = UDim2.new(1, -40, 0.6, -20)
+label.Position = UDim2.new(0, 20, 0, 20)
+label.BackgroundTransparency = 1
+label.TextColor3 = Color3.new(1, 1, 1)
+label.TextWrapped = true
+label.Font = Enum.Font.GothamSemibold
+label.TextSize = 22
+label.Text = "⚠️ Are you sure?\n\nDo you want to synchronize and add Anti-Cheat back?\n\n(This cannot be undone without leaving and rejoining.)"
+label.Parent = frame
+
+-- Apply + Cancel buttons
+local apply = Instance.new("TextButton")
+apply.Size = UDim2.new(0.4, -15, 0.25, 0)
+apply.Position = UDim2.new(0.05, 0, 0.7, 0)
+apply.BackgroundColor3 = Color3.fromRGB(0, 170, 0)
+apply.TextColor3 = Color3.new(1, 1, 1)
+apply.Font = Enum.Font.GothamBold
+apply.TextSize = 22
+apply.Text = "✅ Apply"
+apply.Parent = frame
+Instance.new("UICorner", apply).CornerRadius = UDim.new(0, 10)
+
+local cancel = Instance.new("TextButton")
+cancel.Size = UDim2.new(0.4, -15, 0.25, 0)
+cancel.Position = UDim2.new(0.55, 0, 0.7, 0)
+cancel.BackgroundColor3 = Color3.fromRGB(170, 0, 0)
+cancel.TextColor3 = Color3.new(1, 1, 1)
+cancel.Font = Enum.Font.GothamBold
+cancel.TextSize = 22
+cancel.Text = "❌ Cancel"
+cancel.Parent = frame
+Instance.new("UICorner", cancel).CornerRadius = UDim.new(0, 10)
+
+-- Minimize Tab
+local tab = Instance.new("TextButton")
+tab.Size = UDim2.new(0, 160, 0, 50)
+tab.Position = UDim2.new(0, 20, 1, -60)
+tab.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+tab.TextColor3 = Color3.new(1, 1, 1)
+tab.Font = Enum.Font.GothamBold
+tab.TextSize = 20
+tab.Text = "📂 Cleaner"
+tab.Visible = false
+tab.Parent = gui
+Instance.new("UICorner", tab).CornerRadius = UDim.new(0, 10)
+
+-- Logic
+button.MouseButton1Click:Connect(function()
+	frame.Visible = true
+end)
+
+apply.MouseButton1Click:Connect(function()
+	frame.Visible = false
+	print("[Cleaner] manual cleanup applied via confirmation")
+	cleanAll()
+end)
+
+cancel.MouseButton1Click:Connect(function()
+	frame.Visible = false
+end)
+
+-- Right-click main button to minimize
+button.MouseButton2Click:Connect(function()
+	button.Visible = false
+	tab.Visible = true
+end)
+
+-- Restore from tab
+tab.MouseButton1Click:Connect(function()
+	button.Visible = true
+	tab.Visible = false
+end)
+
+print("[Cleaner] running — polished UI with draggable button, minimize tab, and confirmation popup.")
